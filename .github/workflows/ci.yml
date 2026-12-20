@@ -34,11 +34,26 @@ jobs:
           dotnet-version: |
             8.0.x
             10.0.x
+      # recon-spec's reference reader reads the files the writers produce (ReferenceReaderTests)
+      - uses: actions/checkout@v7
+        with:
+          repository: reconformat/recon-spec
+          # The fixtures copied into tests/fixtures
+          ref: 2cba175c9b6686821373b9628b6c68869b85f8fb
+          path: recon-spec
+      - uses: actions/setup-python@v6
+        id: python
+        with:
+          python-version: '3.13'
+      - run: python -m pip install msgpack
       - run: dotnet build -c Release
       # Compiling the library for netstandard2.0 already refuses any API that
       # .NET Framework 4.8 lacks; on Windows the tests also run on net48, so the
       # library is exercised on .NET Framework itself, as well as net8.0 and net10.0.
       - run: dotnet test -c Release --no-build --logger "console;verbosity=normal"
+        env:
+          RECON_SPEC: ${{ github.workspace }}/recon-spec
+          RECON_PYTHON: ${{ steps.python.outputs.python-path }}
 
   package:
     name: Package has no dependencies

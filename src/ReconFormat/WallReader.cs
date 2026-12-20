@@ -236,6 +236,13 @@ public sealed class WallTable : ReconTable
     /// <inheritdoc/>
     public override bool IsAvailable(string variable) => ColumnIndex((WallVariable)Info(variable)) >= 0;
 
+    /// <summary>A variable's column as stored (untransformed, shared: not to be changed), for wall2meld.</summary>
+    internal Column RawColumn(string variable) => ReadColumn(Info(variable));
+
+    /// <summary>A variable's transform, parsed (for wall2meld).</summary>
+    /// <exception cref="InvalidTransformException">It is not valid.</exception>
+    internal Transform? ParsedTransform(string variable) => Info(variable).GetTransform();
+
     private int ColumnIndex(WallVariable v)
     {
         if (!v.IsAlias) return v.Index;

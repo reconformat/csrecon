@@ -80,6 +80,7 @@ internal static class Canonical
         double d => d,
         string s => s,
         object?[] a => ToList(a),
+        byte[] b => ToList(Array.ConvertAll(b, x => (object?)(long)x)),
         ReconMap m => ToDictionary(m),
         _ => throw new InvalidOperationException("no JSON form for " + v.GetType()),
     };
