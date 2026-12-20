@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Copyright (c) 2026 CAE Tech Limited. SPDX-License-Identifier: MIT -->
+  <PropertyGroup>
+    <!-- D13: one netstandard2.0 assembly, loadable on .NET Framework 4.8 and .NET 8/10 -->
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>ReconFormat</RootNamespace>
+    <AssemblyName>ReconFormat</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Version>0.1.0</Version>
+
+    <PackageId>ReconFormat</PackageId>
+    <Title>ReconFormat: recon simulation results for .NET</Title>
+    <Description>Reads and writes the recon wall and meld formats for simulation results. One netstandard2.0 assembly with no dependencies: it runs on .NET Framework 4.8, .NET 8 and .NET 10, on Windows and Linux. That makes it usable from Aras Innovator server methods, PowerShell, Unity and Mono as well as ordinary .NET applications.</Description>
+    <PackageTags>recon;simulation;results;meld;wall;msgpack;modelica;timeseries;aras-innovator</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/reconformat/csrecon</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/reconformat/csrecon</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../LICENSE" Pack="true" PackagePath="/" />
+    <InternalsVisibleTo Include="ReconFormat.Tests" />
+  </ItemGroup>
+</Project>

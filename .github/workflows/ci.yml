@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  test:
+    name: Test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # No macOS: on the free plan its jobs queue for over half an hour and
+        # are then cancelled unstarted.
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          # The 8.0 runtime runs the net8.0 tests; the 10.0 SDK builds everything.
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - run: dotnet build -c Release
+      # Compiling the library for netstandard2.0 already refuses any API that
+      # .NET Framework 4.8 lacks; on Windows the tests also run on net48, so the
+      # library is exercised on .NET Framework itself, as well as net8.0 and net10.0.
+      - run: dotnet test -c Release --no-build --logger "console;verbosity=normal"
+
+  package:
+    name: Package has no dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet pack src/ReconFormat/ReconFormat.csproj -c Release -o artifacts
+      - name: Check the nuspec lists no dependencies
+        run: |
+          set -euo pipefail
+          nupkg=$(ls artifacts/ReconFormat.*.nupkg | grep -v '\.snupkg$')
+          unzip -p "$nupkg" ReconFormat.nuspec > nuspec.xml
+          cat nuspec.xml
+          if grep -q '<dependency ' nuspec.xml; then
+            echo "::error::the ReconFormat package must have no dependencies (D14)"
+            exit 1
+          fi
+          # Only the netstandard2.0 library, no other assemblies
+          libs=$(unzip -Z1 "$nupkg" | grep '^lib/' | sort)
+          echo "$libs"
+          if [ "$libs" != "$(printf 'lib/netstandard2.0/ReconFormat.dll\nlib/netstandard2.0/ReconFormat.xml')" ]; then
+            echo "::error::the package must hold only lib/netstandard2.0/ReconFormat.dll and its XML docs"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nupkg
+          path: artifacts/
