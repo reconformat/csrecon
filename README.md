@@ -12,10 +12,14 @@ formats for simulation results.
   both .NET Framework 4.8 and .NET 8/10, it can be referenced from Aras Innovator server methods
   (copy it to the server's `bin` folder and list it in `method-config.xml`).
 - **Reads from anywhere:** a byte array, a seekable `Stream`, a file, or a URL with HTTP `Range`
-  requests, so only the parts of a meld that are asked for are fetched.
+  requests, so only the parts of a meld that are asked for are fetched. A wall still being
+  written can be read from its path or from a forward-only stream.
+- **Every codec of the format:** uncompressed, gzip (through `System.IO.Compression`) with the
+  shuffle filter, and bzip2 (its own decoder, so still no dependencies). Decompression is
+  bounded, so a damaged or hostile file cannot exhaust memory.
 
-Status: in development. The low-level layer is in place: msgpack, sources, transforms and the
-error types. The wall and meld readers and writers follow. The format is specified in
+Status: in development. Reading is complete: msgpack, sources, transforms, and the wall and meld
+readers, checked against recon-spec's conformance fixtures. The writers follow. The format is specified in
 [recon-spec](https://github.com/reconformat/recon-spec) (`SPEC.md` and the normative
 `CLARIFICATIONS.md`); sibling implementations are
 [pyrecon](https://github.com/reconformat/pyrecon), [jrecon](https://github.com/reconformat/jrecon),
@@ -23,7 +27,34 @@ error types. The wall and meld readers and writers follow. The format is specifi
 [mrecon](https://github.com/reconformat/mrecon) and
 [ReconFormat.jl](https://github.com/reconformat/ReconFormat.jl).
 
-## What there is so far
+## Reading
+
+```csharp
+using ReconFormat;
+
+using ReconReader reader = ReconReader.Open("results.mld");   // or .wll; also a Stream,
+                                                             // byte[], Uri or RandomAccessSource
+foreach (ReconTable table in reader.Tables)
+{
+    foreach (string name in table.Variables)                 // signals and aliases
+        Console.WriteLine($"{table.Name}.{name} {table.GetVariableMetadata(name)["units"]}");
+}
+ReconTable t = reader.GetTable("results");
+double[] time = t.GetDoubles("time");      // transformed (inv, aff) as the file says
+object?[] modes = t.GetValues("mode");     // any msgpack values: long, string, bool, ...
+ReconMap parameters = reader.GetObject("parameters").GetFields();
+```
+
+A meld reads only its header when opened and each column when first asked for, keeping decoded
+columns in a cache (`ReconReaderOptions.CacheSize`); over HTTP that is one request per column. A
+wall is read in one pass when opened; `WallReader.IsTruncated` says it ended inside an entry, as a
+file still being written does. Every read has an `...Async` twin.
+
+What cannot be read is reported with an exception for that variable only: `MissingDataException`
+(the data was never written), `UnsupportedCodecException`, `UnsupportedFilterException`,
+`InvalidTransformException`, or `ReconFormatException` for damage.
+
+## The layers underneath
 
 ```csharp
 using ReconFormat;

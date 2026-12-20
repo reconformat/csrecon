@@ -10,7 +10,7 @@ recon `wall` and `meld` simulation-results formats. The format is specified in
 `../recon-spec/tools/reference_reader.py` is an executable reference and `../recon-spec/fixtures`
 the conformance fixtures. Siblings, each with a CLAUDE.md: `../pyrecon` (reference), `../jrecon`,
 `../crecon`, `../tsrecon`, `../mrecon`, `../ReconFormat.jl`. The work plan is `../PLAN.md`,
-phase N (N1 scaffold, N2 core, N3 readers, N4 writers, N5 conformance + console tools, N6/N7 Aras
+phase N (N1 scaffold, N2 core, N3 readers (done), N4 writers, N5 conformance + console tools, N6/N7 Aras
 integration beside the library, N8 release).
 
 Public framing (user rule): a generic .NET library for recon. README, csproj `Description` and
@@ -63,6 +63,22 @@ Without a .NET 8 runtime beside the SDK, `DOTNET_ROLL_FORWARD=Major` runs the ne
   Range, sends 416 past the end, short 206s, error statuses, ETag/Last-Modified, and records
   each request: HTTP tests never touch the internet (no `HttpListener`: it needs URL ACLs on
   Windows). `Hex` builds msgpack test bytes from hex.
+- `tests/fixtures/`: recon-spec's conformance fixtures, copied verbatim from recon-spec main at
+  2cba175 (`git archive origin/main fixtures`). Refresh them the same way when recon-spec changes
+  them. `FixtureTests` reads every fixture of `index.json` and compares with `expected.json` (or
+  `checks.json`) as recon-spec's `tools/compare.py` does; error fixtures must throw
+  `ReconException` (`data_only`: on reading data, not on opening), `truncated` must match
+  `WallReader.IsTruncated`, `corrupt` may throw `ReconFormatException`. `Canonical` (tests only)
+  builds the canonical form from a reader, compares exactly (ints vs floats by value through
+  `BigInteger`) and parses JSON itself, with doubles correctly rounded by an exact `BigInteger`
+  check (.NET Framework's `double.Parse` is not always correctly rounded). `TestData` finds
+  `tests/` by walking up from the test assembly. `TestFiles` builds melds (header sized with
+  9-byte offsets, zero padding after) and walls byte by byte, and shuffled columns;
+  `CountingSource` counts reads and disposal; `TrickleStream` is forward only, a few bytes per read.
+- `tests/ReconFormat.Tests/data/bzip2/`: test vectors made by `make.py` with Python's bz2
+  (libbzip2): `python -I tests/ReconFormat.Tests/data/bzip2/make.py` rewrites the `.bz2` files and
+  `cases.json` (output length and SHA-256) identically. `DamageTests` reads every truncation and
+  flipped bytes (masks 01/10/80/ff) of each fixture under 2 KB: only `ReconException` may escape.
 - CI (`.github/workflows/ci.yml`): ubuntu-latest and windows-latest build and `dotnet test`
   (Windows includes net48); a `package` job packs and fails if the nuspec has any `<dependency>`
   or the package holds anything but `lib/netstandard2.0/ReconFormat.dll` + XML docs. No macOS
@@ -79,7 +95,7 @@ Without a .NET 8 runtime beside the SDK, `DOTNET_ROLL_FORWARD=Major` runs the ne
   `SourceChangedException`. Wrong arguments are the `ArgumentException` family.
 - `Msgpack/` (namespace `ReconFormat.Msgpack`): `MsgpackReader` over a range of a `byte[]`
   (`Read`, `Skip` (iterative, any depth), `PeekType`, `TryReadNil`/`TryReadArrayHeader`/
-  `TryReadMapHeader`/`TryReadString`, and the column fast paths `TryReadFloat64Array` (all
+  `TryReadMapHeader`/`TryReadString`/`TryReadFloat64`/`TryReadFloat32` (one value, unboxed), and the column fast paths `TryReadFloat64Array` (all
   0xcb, one pass), `TryReadFloat32Array`, `TryReadNumberArray` (any float, integers within
   ±2^53); each returns false leaving the value unread). Values: nil `null`, `bool`, integers
   `long` (or `ulong` only above `long.MaxValue`), float 32 `float`, float 64 `double`, str
@@ -119,6 +135,66 @@ Without a .NET 8 runtime beside the SDK, `DOTNET_ROLL_FORWARD=Major` runs the ne
   integers: exact negation (`long`, `ulong` for 2^63, `double` only below -2^63), aff →
   `double` `x*s + o`; float negated as float, aff in double; everything else unchanged),
   `Apply(object?[])`, `Apply(double[])` (copy), `ApplyInPlace(double[])`.
+- Readers (N3, namespace `ReconFormat`). `ReconReader` (abstract, `IDisposable`, thread safe):
+  `Format` (`ReconFileFormat.Wall`/`Meld`), `Metadata`, `Tables`/`Objects` (header order, first of
+  a repeated name wins), `GetTable`/`TryGetTable`/`GetObject`/`TryGetObject` (`KeyNotFoundException`),
+  static `Open(path | RandomAccessSource | byte[] | Uri | Stream, ReconReaderOptions?)` and
+  `OpenAsync(source | Uri)` detecting the format from the identifier. `WallReader`/`MeldReader`
+  have the same `Open`s (`static new`) for one format, plus `WallReader.OpenAsync(Stream)`.
+  `ReconTable`: `Name`, `Metadata`, `Variables` (meld: `vars` order; wall: sigs then als),
+  `Contains`, `GetVariableMetadata`, `GetTransform` (text as stored, null for none/blank),
+  `IsAvailable`, `GetDoubles` (transformed; ints converted, nil NaN, anything else
+  `ReconFormatException`), `GetValues` (transformed msgpack values; float 32 columns box back to
+  `float`), async twins; results are the caller's own (values deep-copied out of the cache).
+  `ReconObject`: `Name`, `Metadata`, `IsAvailable`, `GetFields`/`GetFieldsAsync`.
+  `ReconReaderOptions`: `LeaveOpen` (default false: a source/stream passed in is disposed by the
+  reader; ones it opens itself always are), `CacheSize` (meld, bytes, 64 MiB, 0 off), `MaxBlockSize`
+  (256 MiB: largest meld block stored or decompressed, wall entry, header), `Http`. Metadata maps
+  are shared: callers must not change them. Subclassing is internal (`private protected` ctors).
+  - `ReconTable`'s internals: `VariableInfo` (name, metadata, transform parsed lazily; an invalid
+    one, or a non-string `t`, throws `InvalidTransformException` on every read of that variable:
+    8.3 "refuse that variable", not read untransformed), abstract `ReadColumn(Async)` giving an
+    untransformed `Column`.
+  - `Column` (internal): `Float64`/`Float32` kinds hold `double[]` (float 32 widened), `Values`
+    holds `object?[]`. `Decode`: `TryReadFloat64Array`, then `TryReadFloat32Array`, then value by
+    value (`TryReadNumberArray` is not used: it would turn integers into doubles); the array must
+    fill the block. `Unshuffle` (7.7, as the reference: fix/16/32 array header, n records of 9 or
+    5 bytes, first plane all CB or all CA; bytes after an empty column refused).
+  - `MeldReader`: opening reads 18 bytes then the header (2 reads); `Codec` (null, "bzip2",
+    "gzip", or `comp` as text), `IsCompressed`, `ClearCache`. Header structure is checked at
+    opening (maps where maps belong, `vars` an array of strings, names strings: else
+    `ReconFormatException`); `i`/`l` are checked at reading. A read: location (not two unsigned
+    integers → `MissingDataException`, 6.4; a `vars` name with no `toff` entry too) → codec
+    (unknown → `UnsupportedCodecException`, before any read) → filter (`f` with a non-string comp,
+    or not "shuffle" → `UnsupportedFilterException`) → bounds (offset < end of header →
+    `ReconFormatException` 1.3.3; past the end → `ReconTruncatedException` from `ReadExactly`; over
+    `MaxBlockSize`) → read → decompress → decode → `BlockCache` (LRU by bytes, keyed by offset,
+    length and shuffle, so aliases reuse their signal's column) → the table's row count (first
+    column read sets `MeldTable.RowCount`; a different length is `ReconFormatException`, 5.3.4).
+    `MeldTable.GetFilter`. `MeldObject` decodes its block each time; it must be a map.
+  - `WallReader` reads in one pass at opening through `WallParser` (push: `Feed(chunk)` /
+    `Finish()`), 1 MiB chunks from a source (until a short read) or a stream, then disposes the
+    source unless `LeaveOpen`; it keeps only decoded columns. Each entry is first `Skip`ped: one
+    that is not exactly one msgpack value (incl. an empty entry) stops reading with `IsTruncated`
+    (9.2, as the reference), as does a file ending inside an entry or its length (9.1). Entries
+    that decode but break the format (not a one-key map, row of the wrong length, field value not
+    a map) are `ReconFormatException`; keys that name nothing are ignored. Rows are decoded into a
+    scratch row and filed whole; `ColumnBuilder` keeps doubles while a column is all float 64 (or
+    all float 32), else boxed values. An entry over `MaxBlockSize` is skipped without buffering:
+    complete → `ReconFormatException`, cut short → truncated. `WallTable`: `Signals`, `Aliases`,
+    `RowCount`, `TryGetAlias` (alias of no signal or of an alias → not available,
+    `MissingDataException`). `WallObject`: fields applied in order (ReconMap.Set: first position,
+    last value), deep-copied out.
+- `Codecs/` (internal, namespace `ReconFormat.Codecs`): `Crc32` (gzip reflected, bzip2 MSB-first).
+  `Gzip.Decompress`: walks members itself (RFC 1952 header parsed here, FHCRC not checked, as
+  Python; zero bytes between/after members skipped, as Python's `gzip.decompress`; anything else
+  refused), inflates with `DeflateStream` over a `FeedStream`, checks CRC-32 and ISIZE. Output
+  bounded by min(`MaxBlockSize`, 1032 × input + 4096). `Bzip2.Decompress`: own decoder (D14),
+  every concatenated stream, block and stream CRCs, 2-6 tables, up to 32767 selectors, canonical
+  Huffman with a 10-bit lookup, runs bounded by the block size, randomised blocks refused,
+  bytes after the last stream refused (Python ignores trailing garbage that is not bzip2; we are
+  stricter, as crecon). Output bounded only by `MaxBlockSize` (bzip2 can legitimately exceed
+  10^6:1). `OutputBuffer` grows to one byte past its limit so overflow is seen.
 
 ## Traps
 
@@ -134,6 +210,20 @@ Without a .NET 8 runtime beside the SDK, `DOTNET_ROLL_FORWARD=Major` runs the ne
   `UTF8Encoding` and refuses them.
 - Python msgpack, the reference, decodes repeated map keys last-value-wins and treats 1, 1.0
   and True as one key; `ReconMap` does the same.
+- .NET Framework's `GZipStream` stops after the first gzip member, and no runtime's
+  `DeflateStream` says where the deflate data ended or that it was cut short (it just returns 0).
+  `Gzip` finds each member's end by handing the inflater the byte before the expected trailer on
+  its own: if it asks for that byte and finishes without asking for more, the data ends exactly
+  there; otherwise (several members, damage) it re-inflates feeding one byte per read, so the
+  bytes taken are exactly the deflate data. A request after the last byte = truncated.
+- `GZipStream` given no bytes writes nothing at all (not an empty member): tests use a hand-made
+  empty member.
+- `* text=auto` would let git rewrite line endings inside binary fixtures that happen to hold no
+  NUL byte: `.gitattributes` marks `*.mld`, `*.wll`, `*.bz2`, `*.gz`, `*.bin` binary and
+  `tests/fixtures/**` `-text`.
+- On net8.0 targets, `array.Reverse()` binds to the span `MemoryExtensions.Reverse` (void) with C# 14 first-class spans, not LINQ: write `Enumerable.Reverse(array)`. net10.0 and net48 compile the LINQ call, so only CI (or building net8.0) shows it.
+- A static method in a derived class with the same signature as the base's (`WallReader.Open`
+  vs `ReconReader.Open`) needs `new`, or warnings-as-errors fails the build.
 - A `netstandard2.0` library that uses `HttpClient` adds no NuGet dependency (it is part of
   netstandard), but a .NET Framework *caller* that names `HttpClient` needs a `System.Net.Http`
   reference.
