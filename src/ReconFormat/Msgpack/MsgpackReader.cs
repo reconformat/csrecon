@@ -219,6 +219,38 @@ public sealed class MsgpackReader
     }
 
     /// <summary>
+    /// Reads the next value, without boxing it, if it is a float 64. Returns
+    /// false, leaving it unread, otherwise.
+    /// </summary>
+    public bool TryReadFloat64(out double value)
+    {
+        if (_pos < _end && _data[_pos] == 0xcb && _end - _pos >= 9)
+        {
+            value = BigEndian.ReadDouble(_data, _pos + 1);
+            _pos += 9;
+            return true;
+        }
+        value = 0;
+        return false;
+    }
+
+    /// <summary>
+    /// Reads the next value, without boxing it, if it is a float 32. Returns
+    /// false, leaving it unread, otherwise.
+    /// </summary>
+    public bool TryReadFloat32(out float value)
+    {
+        if (_pos < _end && _data[_pos] == 0xca && _end - _pos >= 5)
+        {
+            value = BigEndian.ReadSingle(_data, _pos + 1);
+            _pos += 5;
+            return true;
+        }
+        value = 0;
+        return false;
+    }
+
+    /// <summary>
     /// The fast path for a column of doubles: reads the next value if it is an
     /// array whose elements are all float 64, in one pass. Returns false,
     /// leaving the value unread, for anything else.

@@ -1,3 +1,10 @@
 * text=auto eol=lf
 *.cmd text eol=crlf
 *.sln text eol=crlf
+# recon files and test vectors are compared byte for byte: never convert line endings.
+*.mld binary
+*.wll binary
+*.bz2 binary
+*.gz binary
+*.bin binary
+tests/fixtures/** -text

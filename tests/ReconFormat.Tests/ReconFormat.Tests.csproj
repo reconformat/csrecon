@@ -25,6 +25,8 @@
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <!-- On .NET Framework, HttpClient lives in System.Net.Http, which is not referenced by default -->
     <Reference Include="System.Net.Http" />
+    <!-- BigInteger, for exact number comparisons in the fixture tests -->
+    <Reference Include="System.Numerics" />
   </ItemGroup>
 
   <ItemGroup>
