@@ -1,0 +1,18 @@
+<Project>
+  <!-- Copyright (c) 2026 CAE Tech Limited. SPDX-License-Identifier: MIT -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <Authors>CAE Tech Limited</Authors>
+    <Company>CAE Tech Limited</Company>
+    <Copyright>Copyright (c) 2026 CAE Tech Limited</Copyright>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+</Project>
