@@ -304,7 +304,10 @@ public sealed class MsgpackWriter
             case byte[] bin: WriteBinary(bin); return;
             case double[] da: WriteFloat64Array(da); return;
             case float[] fa: WriteFloat32Array(fa); return;
-            case MsgpackExt ext: WriteExt(ext); return;
+            case MsgpackExt ext:
+                if (RefuseExt) throw new ArgumentException("recon values may not be msgpack ext (CLARIFICATIONS.md 2.3.1)", nameof(value));
+                WriteExt(ext);
+                return;
         }
         if (depth >= MaxDepth) throw new ArgumentException("Values nested more than " + MaxDepth + " deep (a cycle?)", nameof(value));
         switch (value)
@@ -350,6 +353,62 @@ public sealed class MsgpackWriter
                 }
             default:
                 throw new ArgumentException("Cannot write a value of type " + value.GetType().FullName + " as msgpack", nameof(value));
+        }
+    }
+
+    /// <summary>Whether <see cref="WriteValue(object)"/> refuses ext values, as recon's writers do (2.3.1).</summary>
+    internal bool RefuseExt { get; set; }
+
+    /// <summary>The buffer itself (valid up to <see cref="Length"/>).</summary>
+    internal byte[] GetBuffer() => _buffer;
+
+    /// <summary>Forgets everything written after the first <paramref name="length"/> bytes.</summary>
+    internal void Truncate(int length)
+    {
+        if (length < 0 || length > _length) throw new ArgumentOutOfRangeException(nameof(length));
+        _length = length;
+    }
+
+    /// <summary>Overwrites 4 bytes already written with a big-endian unsigned 32-bit integer.</summary>
+    internal void PatchUInt32(int at, uint value)
+    {
+        if (at < 0 || at > _length - 4) throw new ArgumentOutOfRangeException(nameof(at));
+        BigEndian.WriteUInt32(_buffer, at, value);
+    }
+
+    /// <summary>
+    /// Writes an array of float 64s shuffled (CLARIFICATIONS.md 7.7): the array
+    /// header, then the first byte of every record (all CB), then the second
+    /// byte of every record, and so on.
+    /// </summary>
+    internal void WriteFloat64ArrayShuffled(double[] values)
+    {
+        WriteArrayHeader(values.Length);
+        int n = values.Length;
+        int at = Reserve(checked(n * 9));
+        byte[] b = _buffer;
+        for (int k = 0; k < n; k++) b[at + k] = 0xcb;
+        var record = new byte[8];
+        for (int k = 0; k < n; k++)
+        {
+            BigEndian.WriteDouble(record, 0, values[k]);
+            for (int p = 0; p < 8; p++) b[at + ((p + 1) * n) + k] = record[p];
+        }
+    }
+
+    /// <summary>Writes an array of float 32s shuffled (7.7): records of CA and 4 bytes, split into planes.</summary>
+    internal void WriteFloat32ArrayShuffled(float[] values)
+    {
+        WriteArrayHeader(values.Length);
+        int n = values.Length;
+        int at = Reserve(checked(n * 5));
+        byte[] b = _buffer;
+        for (int k = 0; k < n; k++) b[at + k] = 0xca;
+        var record = new byte[4];
+        for (int k = 0; k < n; k++)
+        {
+            BigEndian.WriteSingle(record, 0, values[k]);
+            for (int p = 0; p < 4; p++) b[at + ((p + 1) * n) + k] = record[p];
         }
     }
 

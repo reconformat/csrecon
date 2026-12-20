@@ -73,6 +73,13 @@ public class UnsupportedCodecException : ReconException
         Codec = codec;
     }
 
+    /// <summary>Creates an exception for a codec with a message of its own (a writer refusing a codec it does not write).</summary>
+    public UnsupportedCodecException(string codec, string message)
+        : base(message)
+    {
+        Codec = codec;
+    }
+
     /// <summary>The codec as <c>comp</c> names it (a value that is not a string is shown as text).</summary>
     public string Codec { get; }
 }

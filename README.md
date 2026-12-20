@@ -18,8 +18,9 @@ formats for simulation results.
   shuffle filter, and bzip2 (its own decoder, so still no dependencies). Decompression is
   bounded, so a damaged or hostile file cannot exhaust memory.
 
-Status: in development. Reading is complete: msgpack, sources, transforms, and the wall and meld
-readers, checked against recon-spec's conformance fixtures. The writers follow. The format is specified in
+Status: in development. Reading and writing are complete: msgpack, sources, transforms, the wall
+and meld readers (checked against recon-spec's conformance fixtures), the wall and meld writers
+and wall-to-meld conversion (read back by recon-spec's reference reader). The format is specified in
 [recon-spec](https://github.com/reconformat/recon-spec) (`SPEC.md` and the normative
 `CLARIFICATIONS.md`); sibling implementations are
 [pyrecon](https://github.com/reconformat/pyrecon), [jrecon](https://github.com/reconformat/jrecon),
@@ -53,6 +54,51 @@ file still being written does. Every read has an `...Async` twin.
 What cannot be read is reported with an exception for that variable only: `MissingDataException`
 (the data was never written), `UnsupportedCodecException`, `UnsupportedFilterException`,
 `InvalidTransformException`, or `ReconFormatException` for damage.
+
+## Writing
+
+```csharp
+using ReconFormat;
+
+// A wall grows row by row while a simulation runs; readers may open it meanwhile
+using (var wall = new WallWriter("results.wll", new WallWriterOptions { Metadata = new ReconMap { { "title", "run 1" } } }))
+{
+    WallTableWriter t = wall.AddTable("results")
+        .AddSignal("time", new ReconMap { { "units", "s" } })
+        .AddSignal("x")
+        .AddSignal("mode")
+        .AddAlias("neg_x", "x", "inv");              // transforms: inv, aff(scale,offset)
+    WallObjectWriter p = wall.AddObject("parameters");
+    p.AddFields(new ReconMap { { "k", 2.5 } });
+    t.AddRow(0.0, 1.5, "start");                   // any values: double, float (float 32), long, string, ...
+    t.AddRow(new[] { 0.1, 1.6, 2.0 });             // or a double[] in one pass
+    wall.Flush();                                   // every complete row is now in the file
+}
+
+// A meld is written column by column, gzip-compressed with the shuffle filter by default
+using (var meld = new MeldWriter("results.mld"))   // also a seekable Stream or a positional callback
+{
+    MeldTableWriter t = meld.AddTable("results").AddSignal("time").AddSignal("x").AddAlias("neg_x", "x", "inv");
+    MeldObjectWriter p = meld.AddObject("parameters");
+    t.Write("time", new[] { 0.0, 0.1 });
+    t.Write("x", new[] { 1.5, 1.6 });              // also float[] and any values (long[], string[], ...)
+    p.Write(new ReconMap { { "k", 2.5 } });
+    meld.Close();                                   // refuses if a signal or object was never written
+}
+
+// A wall converted to a meld: types kept, aliases stored once with their transform
+using (var wall = WallReader.Open("results.wll"))
+    WallToMeld.Convert(wall, "results.mld", warning: Console.Error.WriteLine);
+```
+
+`MeldWriterOptions`: `Codec` (`Gzip`, the default, or `None`; bzip2 melds are read but not
+written, and asking for one throws `UnsupportedCodecException`), `Shuffle` (default true), `Single`
+(store column doubles as float 32). A meld's header is written first with 9-byte placeholders for
+every offset and rewritten at close, so data never has to be held in memory and files may pass
+4 GiB; a writer stopped before closing leaves a file whose data reads as missing. gzip members carry
+no time stamp or host (OS 255), so a column always compresses to the same bytes with a given
+runtime; the deflate data itself comes from the runtime's zlib, which differs between .NET
+Framework, .NET 8 and .NET 9+, so files are valid everywhere but not byte-identical across runtimes.
 
 ## The layers underneath
 

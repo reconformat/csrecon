@@ -10,7 +10,7 @@ recon `wall` and `meld` simulation-results formats. The format is specified in
 `../recon-spec/tools/reference_reader.py` is an executable reference and `../recon-spec/fixtures`
 the conformance fixtures. Siblings, each with a CLAUDE.md: `../pyrecon` (reference), `../jrecon`,
 `../crecon`, `../tsrecon`, `../mrecon`, `../ReconFormat.jl`. The work plan is `../PLAN.md`,
-phase N (N1 scaffold, N2 core, N3 readers (done), N4 writers, N5 conformance + console tools, N6/N7 Aras
+phase N (N1 scaffold, N2 core, N3 readers, N4 writers (done), N5 conformance + console tools, N6/N7 Aras
 integration beside the library, N8 release).
 
 Public framing (user rule): a generic .NET library for recon. README, csproj `Description` and
@@ -62,7 +62,15 @@ Without a .NET 8 runtime beside the SDK, `DOTNET_ROLL_FORWARD=Major` runs the ne
   loopback `TcpListener` HTTP/1.1 server (one request per connection) that honours or ignores
   Range, sends 416 past the end, short 206s, error statuses, ETag/Last-Modified, and records
   each request: HTTP tests never touch the internet (no `HttpListener`: it needs URL ACLs on
-  Windows). `Hex` builds msgpack test bytes from hex.
+  Windows). `Hex` builds msgpack test bytes from hex. `WriterTests`: a sample with every value
+  type, metadata of every owner, aliases and objects written as wall and meld (each codec,
+  shuffle, `Single`, wall2meld) and compared; header shrink and zero gap; interrupted writers and
+  missing data; offsets past 4 GiB through a positional callback into a sparse source; a wall read
+  while written; refusals; gzip determinism; every wall fixture converted and every meld fixture
+  re-written, compared value for value. `ReferenceReaderTests` run recon-spec's
+  `reference_reader.py` on written files when `RECON_SPEC` (checkout) and `RECON_PYTHON` (with
+  msgpack) are set, as CI sets them (recon-spec pinned at the fixtures' commit); otherwise they
+  pass without checking.
 - `tests/fixtures/`: recon-spec's conformance fixtures, copied verbatim from recon-spec main at
   2cba175 (`git archive origin/main fixtures`). Refresh them the same way when recon-spec changes
   them. `FixtureTests` reads every fixture of `index.json` and compares with `expected.json` (or
@@ -185,6 +193,50 @@ Without a .NET 8 runtime beside the SDK, `DOTNET_ROLL_FORWARD=Major` runs the ne
     `RowCount`, `TryGetAlias` (alias of no signal or of an alias → not available,
     `MissingDataException`). `WallObject`: fields applied in order (ReconMap.Set: first position,
     last value), deep-copied out.
+- Writers (N4, namespace `ReconFormat`; internals in `Writing/`). Shared: `WriterSupport` (names
+  non-empty valid UTF-16, pre-encoded as msgpack str; metadata/field maps accepted as `ReconMap`,
+  `IDictionary` or `KeyValuePair<string, object?>`s, string keys only (2.3.3), encoded at
+  declaration, empty = none; transforms checked by `Transform.Parse`, blank = none; writers'
+  `MsgpackWriter`s have `RefuseExt`, 2.3.1), `TableDefinition`/`VariableDefinition` (one
+  namespace per table, an alias names a signal declared before it), `FileDefinition` (tables and
+  objects share names), `Sink` (`StreamSink`: the file starts at the stream's position;
+  `ForFile`: `FileShare.Read`; append and positional callbacks). Headers always carry
+  `fmeta`/`tmeta`/`vmeta` (and `als` in walls, `comp` in melds), empty if need be, because older
+  readers (pyrecon 1.x, Appendix A) require them, as tsrecon and ReconFormat.jl do; `vmeta` holds
+  only variables with metadata; nothing is ever nil; `t` only when there is a transform.
+  - `WallWriter` (path / Stream / append callback; `WallWriterOptions`: `Metadata`, `LeaveOpen`,
+    `BufferSize` 64 KiB): `AddTable`/`AddObject` → `WallTableWriter` (`AddSignal`, `AddAlias`
+    (string or `Transform`), `AddRow(double[])` fast path, `AddRow(params object?[])`),
+    `WallObjectWriter` (`AddFields`, `SetField`). The header is queued at `WriteHeader` or the
+    first entry; entries go into one `MsgpackWriter` buffer with a 4-byte length patched at the
+    end (`PatchUInt32`), and an entry that throws half way is cut off (`Truncate`), so never a
+    partial row; the buffer goes to the sink when full, at `Flush` (also flushes the stream) and
+    `Close`. A failed sink write is kept; later calls throw `InvalidOperationException`.
+  - `MeldWriter` (path / seekable Stream / positional callback; `MeldWriterOptions`: `Metadata`,
+    `Codec` (`Gzip` default, `None`; `Bzip2` → `UnsupportedCodecException`, D12), `Shuffle`
+    (default true, only with gzip), `Single` (column doubles as float 32; objects and metadata keep
+    float 64), `LeaveOpen`). `WriteHeader` (or the first write) writes the header with a 9-byte
+    placeholder (fixstr `"????????"`) for every `i`/`l` and, with gzip + shuffle, `"f": "shuffle"`
+    on every variable. `MeldTableWriter.Write(signal, double[] | float[] | IEnumerable)`: each column
+    once, all the table's columns one length (5.3.4); an `IEnumerable` that is all `double` (or all
+    `float`) takes the typed path; non-empty float columns are shuffled
+    (`WriteFloat64ArrayShuffled`/`WriteFloat32ArrayShuffled`), then gzip'd by `GzipWriter` and
+    appended at `_end`. `MeldObjectWriter.Write(map)`. `Close(allowMissing = false)` rewrites the
+    header with 9-byte uint 64s (`WriteUInt64Full`); dropped filters shrink it: length field
+    updated, gap zeroed (6.2, 6.3); unwritten data keeps placeholders (6.4); `Close()` refuses
+    unwritten signals/objects (leaving the placeholders and closing). `Dispose` = `Close(true)`.
+    `vars` is declaration order; an alias gets its signal's `i`/`l`/`f` plus its own `t`.
+    `SkipForTesting` (internal) leaves a gap, for the 4 GiB test.
+  - `WallToMeld.Convert(WallReader, path | Stream, MeldWriterOptions?, Action<string>? warning)`:
+    signals as stored (`WallTable.RawColumn`: float 64 → `double[]`, float 32 → `float[]`, else
+    values, so types are kept), aliases with their stored transform text; an alias of no signal or
+    with an invalid transform is left out with a warning (as crecon and tsrecon); objects merged;
+    the meld's `fmeta` is the wall's.
+- `Codecs/GzipWriter` (internal): one member per block, header written by hand (MTIME 0, XFL 0,
+  OS 255), deflate from `DeflateStream` (`CompressionLevel.Optimal`), an empty deflate stream
+  (`03 00`) if it wrote nothing, CRC-32 and ISIZE. Every runtime's `DeflateStream` is zlib
+  (bundled since .NET Framework 4.5; zlib-ng from .NET 9): output valid everywhere (net48 tests
+  read back and the reference reader agrees), identical within a runtime, not across runtimes.
 - `Codecs/` (internal, namespace `ReconFormat.Codecs`): `Crc32` (gzip reflected, bzip2 MSB-first).
   `Gzip.Decompress`: walks members itself (RFC 1952 header parsed here, FHCRC not checked, as
   Python; zero bytes between/after members skipped, as Python's `gzip.decompress`; anything else
@@ -224,6 +276,11 @@ Without a .NET 8 runtime beside the SDK, `DOTNET_ROLL_FORWARD=Major` runs the ne
 - On net8.0 targets, `array.Reverse()` binds to the span `MemoryExtensions.Reverse` (void) with C# 14 first-class spans, not LINQ: write `Enumerable.Reverse(array)`. net10.0 and net48 compile the LINQ call, so only CI (or building net8.0) shows it.
 - A static method in a derived class with the same signature as the base's (`WallReader.Open`
   vs `ReconReader.Open`) needs `new`, or warnings-as-errors fails the build.
+- A method named `Finalize` warns (CS0465, an error here): the writers use `WriteHeader`.
+- Python's `json.dumps(sort_keys=True)`, the reference reader's output, cannot write bin values
+  or maps whose keys mix types: `ReferenceReaderTests` use the sample without them.
+- In shuffle, "f" + "shuffle" is 10 bytes of header per variable: what a column that was not
+  shuffled gives back at the rewrite.
 - A `netstandard2.0` library that uses `HttpClient` adds no NuGet dependency (it is part of
   netstandard), but a .NET Framework *caller* that names `HttpClient` needs a `System.Net.Http`
   reference.
