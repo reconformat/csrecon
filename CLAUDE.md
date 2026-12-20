@@ -221,6 +221,7 @@ Without a .NET 8 runtime beside the SDK, `DOTNET_ROLL_FORWARD=Major` runs the ne
 - `* text=auto` would let git rewrite line endings inside binary fixtures that happen to hold no
   NUL byte: `.gitattributes` marks `*.mld`, `*.wll`, `*.bz2`, `*.gz`, `*.bin` binary and
   `tests/fixtures/**` `-text`.
+- On net8.0 targets, `array.Reverse()` binds to the span `MemoryExtensions.Reverse` (void) with C# 14 first-class spans, not LINQ: write `Enumerable.Reverse(array)`. net10.0 and net48 compile the LINQ call, so only CI (or building net8.0) shows it.
 - A static method in a derived class with the same signature as the base's (`WallReader.Open`
   vs `ReconReader.Open`) needs `new`, or warnings-as-errors fails the build.
 - A `netstandard2.0` library that uses `HttpClient` adds no NuGet dependency (it is part of

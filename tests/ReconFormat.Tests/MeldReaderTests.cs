@@ -479,15 +479,15 @@ public sealed class MeldReaderTests
     {
         double[] big = Enumerable.Range(0, 20_000).Select(i => i * 0.25).ToArray(); // 180 KB: past the 64 KiB prefetch
         byte[] file = Meld(loc => Header(new ReconMap { { "T", Table(new ReconMap { { "a", Loc(loc(0)) }, { "b", Loc(loc(1)) }, { "c", Loc(loc(1), "inv") } }) } }),
-            Encode(big), Encode(big.Reverse().ToArray()));
+            Encode(big), Encode(Enumerable.Reverse(big).ToArray()));
         using var server = new TestHttpServer(file);
         using var reader = ReconReader.Open(server.Uri);
         Assert.Equal(1, server.RequestCount); // the header, in the prefetch
         ReconTable t = reader.GetTable("T");
         Assert.Equal(big, t.GetDoubles("a"));
         Assert.Equal(2, server.RequestCount);
-        Assert.Equal(big.Reverse(), t.GetDoubles("b"));
-        Assert.Equal(big.Reverse().Select(v => -v), t.GetDoubles("c"));
+        Assert.Equal(Enumerable.Reverse(big), t.GetDoubles("b"));
+        Assert.Equal(Enumerable.Reverse(big).Select(v => -v), t.GetDoubles("c"));
         Assert.Equal(3, server.RequestCount);
     }
 
