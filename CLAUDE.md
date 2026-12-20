@@ -10,7 +10,7 @@ recon `wall` and `meld` simulation-results formats. The format is specified in
 `../recon-spec/tools/reference_reader.py` is an executable reference and `../recon-spec/fixtures`
 the conformance fixtures. Siblings, each with a CLAUDE.md: `../pyrecon` (reference), `../jrecon`,
 `../crecon`, `../tsrecon`, `../mrecon`, `../ReconFormat.jl`. The work plan is `../PLAN.md`,
-phase N (N1 scaffold, N2 core, N3 readers, N4 writers (done), N5 conformance + console tools, N6/N7 Aras
+phase N (N1 scaffold, N2 core, N3 readers, N4 writers, N5 conformance + console tools (done), N6/N7 Aras
 integration beside the library, N8 release).
 
 Public framing (user rule): a generic .NET library for recon. README, csproj `Description` and
@@ -83,6 +83,18 @@ Without a .NET 8 runtime beside the SDK, `DOTNET_ROLL_FORWARD=Major` runs the ne
   `tests/` by walking up from the test assembly. `TestFiles` builds melds (header sized with
   9-byte offsets, zero padding after) and walls byte by byte, and shuffled columns;
   `CountingSource` counts reads and disposal; `TrickleStream` is forward only, a few bytes per read.
+- `tools/ReconDump`, `tools/ReconWrite`: net8.0 console projects (`RollForward` Major,
+  `InvariantGlobalization`) referencing the library; in the solution, not packed. `recon-dump
+  FILE`: canonical JSON (`CanonicalJson`): doubles by "R" (shortest round trip on .NET Core),
+  `.0` added to whole ones, whole ones of 2^53 or more rebuilt in exponent form ("R" leaves 2^53
+  as digits; exponent only from about 1e16), `NaN`/`Infinity`/`-0.0` as Python; floats widened;
+  strings with every non-ASCII char `\u`-escaped (so the console code page never matters; bytes
+  written to stdout as UTF-8); non-string keys as Python's json (null/true/false/ints/floats;
+  other keys and ext values refused, exit 1); bin as a list of bytes (as tsrecon). `recon-write
+  SCENARIO OUT`: matrix scenarios (types float64/float32/int/bool/string; unknown types exit 3),
+  wall rows in order, meld columns (`double[]`/`float[]`/values), meld objects merged.
+  CI job `conformance`: recon-spec (pinned) `check.py` against recon-dump, and `matrix.py` with
+  the reference and csrecon as writers and readers.
 - `tests/ReconFormat.Tests/data/bzip2/`: test vectors made by `make.py` with Python's bz2
   (libbzip2): `python -I tests/ReconFormat.Tests/data/bzip2/make.py` rewrites the `.bz2` files and
   `cases.json` (output length and SHA-256) identically. `DamageTests` reads every truncation and
@@ -276,6 +288,8 @@ Without a .NET 8 runtime beside the SDK, `DOTNET_ROLL_FORWARD=Major` runs the ne
 - On net8.0 targets, `array.Reverse()` binds to the span `MemoryExtensions.Reverse` (void) with C# 14 first-class spans, not LINQ: write `Enumerable.Reverse(array)`. net10.0 and net48 compile the LINQ call, so only CI (or building net8.0) shows it.
 - A static method in a derived class with the same signature as the base's (`WallReader.Open`
   vs `ReconReader.Open`) needs `new`, or warnings-as-errors fails the build.
+- `dotnet` on a matrix command line: `matrix.py` splits commands with `shlex` (POSIX), so
+  Windows paths with backslashes break; use forward slashes.
 - A method named `Finalize` warns (CS0465, an error here): the writers use `WriteHeader`.
 - Python's `json.dumps(sort_keys=True)`, the reference reader's output, cannot write bin values
   or maps whose keys mix types: `ReferenceReaderTests` use the sample without them.

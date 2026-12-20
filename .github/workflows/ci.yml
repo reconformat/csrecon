@@ -55,6 +55,40 @@ jobs:
           RECON_SPEC: ${{ github.workspace }}/recon-spec
           RECON_PYTHON: ${{ steps.python.outputs.python-path }}
 
+  conformance:
+    # recon-spec's checker runs recon-dump on every fixture, and its read/write matrix has
+    # recon-write write every scenario, read back by the reference reader and recon-dump
+    name: recon-spec check.py and matrix
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: reconformat/recon-spec
+          # The fixtures copied into tests/fixtures
+          ref: 2cba175c9b6686821373b9628b6c68869b85f8fb
+          path: recon-spec
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install msgpack
+      - run: dotnet build tools/ReconDump -c Release
+      - run: dotnet build tools/ReconWrite -c Release
+      - name: check.py
+        run: python recon-spec/tools/check.py dotnet tools/ReconDump/bin/Release/net8.0/ReconDump.dll
+      - name: Matrix (reference and csrecon)
+        run: |
+          python recon-spec/tools/matrix.py \
+            --writer "reference=python recon-spec/tools/reference_writer.py" \
+            --writer "csrecon=dotnet tools/ReconWrite/bin/Release/net8.0/ReconWrite.dll" \
+            --reader "reference=python recon-spec/tools/reference_reader.py" \
+            --reader "csrecon=dotnet tools/ReconDump/bin/Release/net8.0/ReconDump.dll"
+
   package:
     name: Package has no dependencies
     runs-on: ubuntu-latest

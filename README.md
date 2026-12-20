@@ -133,10 +133,26 @@ when it ends early, `InvalidTransformException` for a transform outside the gram
 On .NET Framework, code that passes its own `HttpClient` to `HttpSourceOptions` needs a reference
 to `System.Net.Http`, as any use of `HttpClient` there does.
 
+## Console tools
+
+`tools/ReconDump` and `tools/ReconWrite` (net8.0, rolling forward to newer runtimes) are the
+commands recon-spec's conformance checks run:
+
+```
+dotnet run --project tools/ReconDump -- results.mld          # canonical JSON (recon-spec fixtures/README.md)
+dotnet run --project tools/ReconWrite -- scenario.msgpack out.wll   # a read/write matrix scenario
+python ../recon-spec/tools/check.py dotnet tools/ReconDump/bin/Release/net8.0/ReconDump.dll
+```
+
+`recon-dump FILE` prints the file's canonical JSON (exit 1 if it cannot be read; a truncated wall
+is printed with a warning). `recon-write SCENARIO OUT` writes a scenario of recon-spec's
+read/write matrix as a wall (`OUT` ending in `.wll`) or a gzip meld; it supports every scenario
+type, float 32 included.
+
 ## Building
 
-Needs the .NET 10 SDK (it builds the `netstandard2.0` library and the `net8.0`/`net10.0` tests;
-on Windows also the `net48` tests).
+Needs the .NET 10 SDK (it builds the `netstandard2.0` library, the `net8.0` tools and the
+`net8.0`/`net10.0` tests; on Windows also the `net48` tests).
 
 ```
 dotnet build
