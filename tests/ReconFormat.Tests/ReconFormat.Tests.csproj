@@ -22,6 +22,11 @@
     </PackageReference>
   </ItemGroup>
 
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <!-- On .NET Framework, HttpClient lives in System.Net.Http, which is not referenced by default -->
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../../src/ReconFormat/ReconFormat.csproj" />
   </ItemGroup>
